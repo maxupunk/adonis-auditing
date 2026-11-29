@@ -129,7 +129,7 @@ test.group('BaseModel with auditable', (group) => {
 
     const audit = await Audit.query()
       .where('auditableType', 'Book')
-      .where('auditableId', book.id)
+      .where('auditableId', String(book.id))
       .orderBy('id', 'desc')
       .firstOrFail()
 
@@ -433,7 +433,7 @@ test.group('BaseModel with auditable', (group) => {
     await book.delete()
     const deleteAudit = await Audit.query()
       .where('auditableType', 'Book')
-      .where('auditableId', book.id)
+      .where('auditableId', String(book.id))
       .orderBy('id', 'desc')
       .firstOrFail()
 
@@ -520,7 +520,7 @@ test.group('BaseModel with auditable', (group) => {
 
     const deleteAudit = await Audit.query()
       .where('auditableType', 'Book')
-      .where('auditableId', created.id)
+      .where('auditableId', String(created.id))
       .where('event', 'delete')
       .firstOrFail()
 

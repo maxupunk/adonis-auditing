@@ -86,7 +86,7 @@ Após adicionar o mixin, todas as operações de criação, atualização e excl
 
 ## 🔒 Campos Ocultos (Hidden Fields)
 
-Você pode configurar campos sensíveis que devem ser ocultados nos registros de auditoria (por exemplo, senhas, tokens). O valor original será substituído por `******`. Esta configuração é global e se aplica a todos os modelos auditados.
+Você pode configurar campos sensíveis que devem ser ocultados nos registros de auditoria (por exemplo, senhas, tokens). O valor original será substituído por `******`. Esta configuração é global; para um model específico use `static auditHiddenFields` (veja abaixo).
 
 Essa configuração deve ser feita no arquivo **`config/auditing.ts`**, que é criado automaticamente após a instalação do pacote.
 
@@ -95,7 +95,7 @@ Essa configuração deve ser feita no arquivo **`config/auditing.ts`**, que é c
 Exemplo de configuração no arquivo `config/auditing.ts`:
 
 ```ts
-import { defineConfig } from 'adonis-auditing/setup'
+import { defineConfig } from 'adonis-auditing'
 
 export default defineConfig({
   userResolver: () => import('#audit_resolvers/user_resolver'),
@@ -123,7 +123,7 @@ export default defineConfig({
 Exemplo de configuração:
 
 ```ts
-import { defineConfig } from 'adonis-auditing/setup'
+import { defineConfig } from 'adonis-auditing'
 
 export default defineConfig({
   userResolver: () => import('#audit_resolvers/user_resolver'),
@@ -203,9 +203,44 @@ Se estiver atualizando de uma versão anterior, adicione a coluna `tenant_id`:
 ```ts
 // Migration de exemplo
 this.schema.alterTable('audits', (table) => {
-  table.integer('tenant_id').nullable()
+  table.string('tenant_id').nullable()
 })
 ```
+
+## 🧩 Opções por Model
+
+```ts
+export default class User extends compose(BaseModel, Auditable) {
+  static auditableType = 'user' // valor salvo em auditable_type (padrão: nome da classe)
+  static auditHiddenFields = ['password'] // somados a hiddenFields
+  static auditIgnoredFields = ['lastLoginAt'] // somados a ignoredFieldsOnUpdate
+}
+```
+
+## 🔎 Consultando e Revertendo
+
+```ts
+const audits = await book.audits() // todos, do mais antigo ao mais novo
+const last = await book.audits().last() // mais recente
+const page = await book.audits().query().where('event', 'update').paginate(1, 20)
+
+await book.revert() // carrega os valores anteriores ao último update
+await book.save()
+```
+
+## 🧵 Transações, Eventos e Contexto fora do HTTP
+
+- Se o model é salvo dentro de uma transação, o audit entra **na mesma transação** (rollback descarta o audit).
+- Os eventos `audit:create|update|delete` são emitidos **após o commit**; erro em listener é logado e não quebra o `save()`.
+- Em commands, jobs e seeders (sem HttpContext), informe o autor explicitamente:
+
+```ts
+import auditing from 'adonis-auditing/services/main'
+
+await auditing.withContext({ user: { id: '1', type: 'System' } }, () => Book.createMany(rows))
+```
+
+> Atualizando de uma versão anterior? Veja o [Guia de Implementação e Atualização](UPGRADE.md).
 
 ## 📚 Documentação Completa
 

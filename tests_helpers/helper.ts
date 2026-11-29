@@ -48,7 +48,7 @@ export async function setupApp(overrides?: SetupOverrides) {
 
   const { fs } = test.context
   // Ensure the plugin's root exists; use a relative path so it doesn't double-join on Windows
-  fs.mkdir('.', { recursive: true })
+  await fs.mkdir('.', { recursive: true })
 
   const filename = stringHelpers.slug(test.options.title)
 
@@ -75,6 +75,11 @@ export async function setupApp(overrides?: SetupOverrides) {
             sqlite: {
               client: 'better-sqlite3',
               connection: { filename: join(fs.basePath, `db-${filename}.sqlite3`), debug: true },
+              useNullAsDefault: true,
+            },
+            secondary: {
+              client: 'better-sqlite3',
+              connection: { filename: join(fs.basePath, `db-${filename}-secondary.sqlite3`) },
               useNullAsDefault: true,
             },
           },
@@ -106,8 +111,8 @@ export async function setupApp(overrides?: SetupOverrides) {
   await app.boot()
 
   const db = await app.container.make('lucid.db')
-  // Use the same emitter singleton used by the auditable mixin to ensure event listeners match
-  const emitter = await import('@adonisjs/core/services/emitter').then((m) => m.default)
+  // Same container-bound emitter the auditing provider hands to the auditable mixin
+  const emitter = await app.container.make('emitter')
   const auditing = await app.container.make('auditing.manager')
 
   test.cleanup(async () => {
@@ -120,13 +125,14 @@ export async function setupApp(overrides?: SetupOverrides) {
 
 export async function resetTables(db: Database) {
   const test = getActiveTest()
-  if (!test) throw new Error('Cannot use "createTables" outside of a Japa test')
+  if (!test) throw new Error('Cannot use "resetTables" outside of a Japa test')
 
   test.cleanup(async () => {
     await db.connection().schema.dropTableIfExists('users')
     await db.connection().schema.dropTableIfExists('books')
     await db.connection().schema.dropTableIfExists('movies')
     await db.connection().schema.dropTableIfExists('products')
+    await db.connection().schema.dropTableIfExists('documents')
     await db.connection().schema.dropTableIfExists('audits')
   })
 
@@ -154,26 +160,29 @@ export async function resetTables(db: Database) {
     table.timestamps()
   })
 
+  await db.connection().schema.createTable('documents', (table) => {
+    table.increments('id').notNullable()
+    table.string('name').notNullable()
+    table.json('data').nullable()
+    table.timestamp('published_at').nullable()
+  })
+
+  // Mirrors stubs/migration.stub
   await db.connection().schema.createTable('audits', (table) => {
     table.increments('id').notNullable()
-
-    table.text('user_type').nullable()
-    table.integer('user_id').nullable()
-
-    // Multitenancy support
-    table.integer('tenant_id').nullable()
-
-    table.text('event').notNullable()
-
-    table.text('auditable_type').notNullable()
-    table.integer('auditable_id').notNullable()
-
+    table.string('user_type').nullable()
+    table.string('user_id').nullable()
+    table.string('tenant_id').nullable()
+    table.string('event', 16).notNullable()
+    table.string('auditable_type').notNullable()
+    table.string('auditable_id').notNullable()
     table.jsonb('old_values').nullable()
     table.jsonb('new_values').nullable()
-
     table.jsonb('metadata').nullable()
-
-    table.timestamp('created_at')
-    table.timestamp('updated_at')
+    table.timestamp('created_at', { useTz: true })
+    table.timestamp('updated_at', { useTz: true })
+    table.index(['auditable_type', 'auditable_id'])
+    table.index(['user_type', 'user_id'])
+    table.index(['tenant_id', 'created_at'])
   })
 }

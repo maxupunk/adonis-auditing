@@ -2,10 +2,10 @@ import {
   afterCreate,
   afterDelete,
   afterUpdate,
-  beforeCreate,
   beforeDelete,
   beforeUpdate,
 } from '@adonisjs/lucid/orm'
+import { DateTime } from 'luxon'
 import Audit from '../audit.js'
 import {
   E_AUDITABLE_CANNOT_REVERT,
@@ -14,78 +14,138 @@ import {
   E_AUDITABLE_WRONG_INSTANCE,
   E_AUDITABLE_WRONG_TYPE,
 } from '../errors.js'
-import type { EmitterService } from '@adonisjs/core/types'
+import { AuditsCursor } from './cursor.js'
+import { getAuditingRuntime } from './runtime.js'
+import { diffValues, MASK, maskValues } from '../utils/values.js'
 import type { BaseModel } from '@adonisjs/lucid/orm'
-import type { ModelObject } from '@adonisjs/lucid/types/model'
+import type { LucidModel, ModelAdapterOptions, ModelObject } from '@adonisjs/lucid/types/model'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { NormalizeConstructor } from '../utils/normalized_constructor.js'
 import type { EventType } from './events.js'
-import type { AuditingService } from '../types.js'
+import type { AuditableModelOptions, FieldRules } from '../types.js'
 
-export interface AuditsCursor extends Promise<Audit[]> {
-  first: () => Promise<Audit | null>
-  last: () => Promise<Audit | null>
+export { AuditsCursor } from './cursor.js'
+
+type AuditableClass = LucidModel & AuditableModelOptions
+
+interface AuditValues {
+  oldValues: ModelObject | null
+  newValues: ModelObject | null
 }
 
-function areValuesEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (a instanceof Date && b instanceof Date) {
-    return a.getTime() === b.getTime()
-  }
-  if (
-    typeof a === 'object' &&
-    a !== null &&
-    typeof b === 'object' &&
-    b !== null &&
-    'isLuxonDateTime' in a &&
-    'isLuxonDateTime' in b &&
-    typeof (a as any).equals === 'function'
-  ) {
-    return (a as any).equals(b)
-  }
-  return false
+function modelClass(model: InstanceType<LucidModel>): AuditableClass {
+  return model.constructor as AuditableClass
 }
 
-function getModelPrimaryKeyValue(model: any): any {
-  const pkField = model?.constructor?.primaryKey || 'id'
-  return model?.[pkField] ?? model?.$primaryKeyValue ?? model?.id
+/**
+ * Value stored in `auditable_type`: `static auditableType` or the class name.
+ */
+function auditableTypeOf(model: InstanceType<LucidModel>): string {
+  const Model = modelClass(model)
+  return Model.auditableType ?? Model.name
+}
+
+/**
+ * Ids are persisted as strings: the audits table stores integer, UUID and
+ * ULID keys alike, and some drivers (better-sqlite3) would bind numbers as REAL.
+ */
+function toKey(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value)
+}
+
+/**
+ * Builds old/new values for an event. Returns `null` when an update has no
+ * relevant change, in which case no audit is written.
+ */
+function buildAuditValues(
+  event: EventType,
+  before: ModelObject,
+  after: ModelObject,
+  rules: FieldRules,
+  fullSnapshot: boolean
+): AuditValues | null {
+  switch (event) {
+    case 'create':
+      return { oldValues: null, newValues: maskValues(after, rules.hidden) }
+    case 'delete':
+      return { oldValues: maskValues(before, rules.hidden), newValues: null }
+    case 'update': {
+      const diff = diffValues(before, after, rules.ignored)
+      if (!diff) return null
+      if (!fullSnapshot) {
+        return {
+          oldValues: maskValues(diff.oldValues, rules.hidden),
+          newValues: maskValues(diff.newValues, rules.hidden),
+        }
+      }
+      return {
+        oldValues: maskValues({ ...after, ...before }, rules.hidden),
+        newValues: maskValues(after, rules.hidden),
+      }
+    }
+  }
+}
+
+/**
+ * Query options for reading/writing a model's audits. Audits join the model's
+ * transaction only when it runs on the audits connection (`Audit.connection`,
+ * bound by the provider), so a rollback also discards them and reads see
+ * uncommitted audits. A transaction on another connection is never reused.
+ */
+function auditClient(model: InstanceType<LucidModel>): ModelAdapterOptions {
+  const trx = model.$trx
+  if (trx && trx.connectionName === Audit.connection) {
+    return { client: trx }
+  }
+  return {}
+}
+
+/**
+ * Restores a JSON-decoded value to the column's runtime type.
+ */
+function hydrate(Model: LucidModel, key: string, value: unknown): unknown {
+  const type = Model.$getColumn(key)?.meta?.type
+  if (typeof value === 'string' && (type === 'datetime' || type === 'date')) {
+    return DateTime.fromISO(value)
+  }
+  return value
 }
 
 export function withAuditable() {
   return <T extends NormalizeConstructor<typeof BaseModel>>(superclass: T) => {
     class ModelWithAudit extends superclass {
-      static innerEmitter: EmitterService
-      static innerAuditing: AuditingService
+      /** Overrides the value stored in `auditable_type` (defaults to the class name). */
+      static auditableType?: string
+      /** Fields masked for this model, on top of the global `hiddenFields`. */
+      static auditHiddenFields?: string[]
+      /** Fields ignored on update for this model, on top of `ignoredFieldsOnUpdate`. */
+      static auditIgnoredFields?: string[]
 
-      audits() {
-        const primaryKeyValue = getModelPrimaryKeyValue(this)
-        const audits = Audit.query()
-          .where('auditableType', this.constructor.name)
-          .where('auditableId', primaryKeyValue)
-        const promise = Promise.resolve(audits.clone())
+      /** Attributes snapshot taken before an update/delete. */
+      $auditValuesToSave: ModelObject = {}
 
-        Object.defineProperty(promise, 'first', {
-          value: async () => audits.clone().first(),
-          configurable: true,
-          writable: true,
-        })
-
-        Object.defineProperty(promise, 'last', {
-          value: async () => audits.clone().orderBy('id', 'desc').first(),
-          configurable: true,
-          writable: true,
-        })
-
-        return promise as AuditsCursor
+      audits(): AuditsCursor {
+        const type = auditableTypeOf(this)
+        // An unsaved model has no audits: `null` matches nothing (auditable_id is NOT NULL)
+        const id = toKey(this.$primaryKeyValue) as string
+        return new AuditsCursor(() =>
+          Audit.query(auditClient(this)).where('auditableType', type).where('auditableId', id)
+        )
       }
 
+      /**
+       * Loads the old or new values of an audit into the model (without saving).
+       * Masked values are skipped so secrets are never overwritten with the mask.
+       */
       transitionTo(audit: Audit, valuesType: 'old' | 'new') {
-        if (audit.auditableType !== this.constructor.name) {
-          throw new E_AUDITABLE_WRONG_TYPE([this.constructor.name, audit.auditableType])
+        const type = auditableTypeOf(this)
+        if (audit.auditableType !== type) {
+          throw new E_AUDITABLE_WRONG_TYPE([type, audit.auditableType])
         }
 
-        const primaryKeyValue = getModelPrimaryKeyValue(this)
-        if (String(audit.auditableId) !== String(primaryKeyValue)) {
-          throw new E_AUDITABLE_WRONG_INSTANCE([String(primaryKeyValue), String(audit.auditableId)])
+        const primaryKeyValue = String(this.$primaryKeyValue)
+        if (String(audit.auditableId) !== primaryKeyValue) {
+          throw new E_AUDITABLE_WRONG_INSTANCE([primaryKeyValue, String(audit.auditableId)])
         }
 
         const values = valuesType === 'old' ? audit.oldValues : audit.newValues
@@ -93,175 +153,110 @@ export function withAuditable() {
           throw new E_AUDITABLE_LOAD_NULL([valuesType])
         }
 
-        // Key incompatibilities
-        const incompatibilities = Object.keys(values).filter(
-          (element) => !Object.keys(this.$attributes).includes(element)
-        )
-        if (incompatibilities.length > 0) {
+        const Model = modelClass(this)
+        const incompatible = Object.keys(values).find((key) => !Model.$hasColumn(key))
+        if (incompatible !== undefined) {
           throw new E_AUDITABLE_INCOMPATIBLE_ATTRIBUTES([
-            incompatibilities[0],
+            incompatible,
             audit.auditableType,
-            incompatibilities[0],
+            incompatible,
           ])
         }
 
         for (const key in values) {
-          this.$attributes[key] = values[key]
+          if (values[key] === MASK) continue
+          this.$attributes[key] = hydrate(Model, key, values[key])
         }
       }
 
+      /**
+       * Loads the values the model had before its latest update (without saving).
+       */
       async revert() {
-        const lastAudit = await this.audits().last()
-        if (lastAudit === null) {
+        const lastUpdate = await this.audits()
+          .query()
+          .where('event', 'update')
+          .orderBy('id', 'desc')
+          .first()
+        if (lastUpdate === null) {
           throw new E_AUDITABLE_CANNOT_REVERT()
         }
-        this.transitionTo(lastAudit, 'old')
+        this.transitionTo(lastUpdate, 'old')
       }
-
-      $auditValuesToSave: ModelObject = {}
 
       $backupAuditValues() {
         this.$auditValuesToSave = { ...this.$original }
       }
 
-      async $audit(event: EventType, modelInstance: ModelWithAudit) {
-        await ModelWithAudit.#init()
-        const auditedUser = await ModelWithAudit.innerAuditing.getUserForContext()
-        const metadata = await ModelWithAudit.innerAuditing.getMetadataForContext()
-        const tenantId = await ModelWithAudit.innerAuditing.getTenantIdForContext()
+      async $audit(event: EventType) {
+        const { manager, emitter, logger } = await getAuditingRuntime()
+        const Model = modelClass(this)
 
-        // Helper to mask configured hidden fields
-        const hidden = new Set(ModelWithAudit.innerAuditing.getHiddenFields())
-        const MASK = '******'
-        const maskObject = (obj: ModelObject | null): ModelObject | null => {
-          if (!obj) return obj
-          const clone: ModelObject = { ...(obj as any) }
-          for (const key of Object.keys(clone)) {
-            if (hidden.has(key)) {
-              ;(clone as any)[key] = MASK
-            }
-          }
-          return clone
-        }
-
-        // Compute diffs for update events and honor configuration
-        let oldValues: ModelObject | null = null
-        let newValues: ModelObject | null = null
-        if (event === 'create') {
-          oldValues = null
-          newValues = maskObject(this.$attributes)
-        } else if (event === 'delete') {
-          oldValues = maskObject(this.$auditValuesToSave)
-          newValues = null
-        } else {
-          // update
-          const ignored = new Set(ModelWithAudit.innerAuditing.getIgnoredFieldsOnUpdate())
-          // $auditValuesToSave points to $original, which in Lucid holds only original values for dirty fields.
-          const dirtyOriginal = this.$auditValuesToSave || {}
-          const after = this.$attributes || {}
-
-          // Reconstruct a full "before" snapshot by starting from the current attributes
-          // and overriding with the original values for keys that are dirty.
-          const beforeFull: ModelObject = { ...(after as any) }
-          for (const key of Object.keys(dirtyOriginal)) {
-            ;(beforeFull as any)[key] = (dirtyOriginal as any)[key]
-          }
-
-          const keys = new Set<string>([
-            ...Object.keys(beforeFull),
-            ...Object.keys(after as any),
-            ...Object.keys(dirtyOriginal as any),
-          ])
-          const changedOld: ModelObject = {}
-          const changedNew: ModelObject = {}
-
-          for (const key of keys) {
-            if (ignored.has(key)) continue
-            const beforeVal = (beforeFull as any)[key]
-            const afterVal = (after as any)[key]
-            // Use defensive equality comparison (supporting Date, Luxon DateTime, primitives)
-            const equal = areValuesEqual(beforeVal, afterVal)
-            if (!equal) {
-              changedOld[key] = beforeVal
-              changedNew[key] = afterVal
-            }
-          }
-
-          // If nothing changed (considering ignored fields), do not create audit
-          if (Object.keys(changedNew).length === 0) {
-            return
-          }
-
-          if (ModelWithAudit.innerAuditing.isFullSnapshotOnUpdate()) {
-            oldValues = maskObject(beforeFull)
-            newValues = maskObject(after)
-          } else {
-            oldValues = maskObject(changedOld)
-            newValues = maskObject(changedNew)
-          }
-        }
-
-        const audit = new Audit()
-        audit.userType = auditedUser?.type ?? null
-        audit.userId = auditedUser?.id ?? null
-        audit.event = event
-        audit.auditableType = modelInstance.constructor.name
-        audit.auditableId = getModelPrimaryKeyValue(modelInstance)
-        audit.oldValues = oldValues
-        audit.newValues = newValues
-        audit.metadata = metadata
-
-        // Multitenancy support: use tenantResolver first, fallback to model's tenantId
-        if (tenantId !== null && tenantId !== undefined) {
-          audit.tenantId = tenantId
-        } else if ('tenantId' in modelInstance && (modelInstance as any).tenantId !== undefined) {
-          audit.tenantId = (modelInstance as any).tenantId
-        }
-
-        await audit.save()
-
-        await ModelWithAudit.innerEmitter.emit(`audit:${event}`, audit.id)
-      }
-
-      static async #init() {
-        if (ModelWithAudit.innerEmitter && ModelWithAudit.innerAuditing) {
-          return
-        }
-        ModelWithAudit.innerEmitter = await import('@adonisjs/core/services/emitter').then(
-          (m) => m.default
+        const values = buildAuditValues(
+          event,
+          this.$auditValuesToSave,
+          this.$attributes,
+          manager.getFieldRules(Model),
+          manager.isFullSnapshotOnUpdate()
         )
-        const app = await import('@adonisjs/core/services/app').then((m) => m.default)
-        ModelWithAudit.innerAuditing = await app.container.make('auditing.manager')
+        if (!values) return
+
+        const { user, tenantId, metadata } = await manager.getAuditContext()
+        const modelTenantId = (this as { tenantId?: number | string | null }).tenantId
+
+        const options = auditClient(this)
+        const audit = await Audit.create(
+          {
+            userType: user?.type ?? null,
+            userId: user?.id ?? null,
+            event,
+            auditableType: auditableTypeOf(this),
+            auditableId: toKey(this.$primaryKeyValue)!,
+            oldValues: values.oldValues,
+            newValues: values.newValues,
+            metadata,
+            // Multitenancy: resolver first, then the model's own tenantId
+            tenantId: toKey(tenantId ?? modelTenantId),
+          },
+          options
+        )
+
+        // A failing listener must never fail a save that is already persisted.
+        const emit = async () => {
+          try {
+            await emitter.emit(`audit:${event}`, audit.id)
+          } catch (error) {
+            logger.warn(`Listener for "audit:${event}" failed`, error)
+          }
+        }
+
+        // Inside a transaction, listeners only run once the audit is committed.
+        if (options.client?.isTransaction) {
+          ;(options.client as TransactionClientContract).after('commit', emit)
+        } else {
+          await emit()
+        }
       }
 
-      @beforeCreate()
-      static async beforeSaveHook(modelInstance: ModelWithAudit) {
+      @beforeUpdate()
+      @beforeDelete()
+      static snapshotBeforeChange(modelInstance: ModelWithAudit) {
         modelInstance.$backupAuditValues()
       }
 
       @afterCreate()
-      static afterSaveHook(modelInstance: ModelWithAudit) {
-        return modelInstance.$audit('create', modelInstance)
-      }
-
-      @beforeUpdate()
-      static async beforeUpdateHook(modelInstance: ModelWithAudit) {
-        modelInstance.$backupAuditValues()
+      static auditCreate(modelInstance: ModelWithAudit) {
+        return modelInstance.$audit('create')
       }
 
       @afterUpdate()
-      static afterUpdateHook(modelInstance: ModelWithAudit) {
-        return modelInstance.$audit('update', modelInstance)
-      }
-
-      @beforeDelete()
-      static async beforeDeleteHook(modelInstance: ModelWithAudit) {
-        modelInstance.$backupAuditValues()
+      static auditUpdate(modelInstance: ModelWithAudit) {
+        return modelInstance.$audit('update')
       }
 
       @afterDelete()
-      static afterDeleteHook(modelInstance: ModelWithAudit) {
-        return modelInstance.$audit('delete', modelInstance)
+      static auditDelete(modelInstance: ModelWithAudit) {
+        return modelInstance.$audit('delete')
       }
     }
 

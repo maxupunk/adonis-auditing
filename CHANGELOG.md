@@ -1,6 +1,40 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.0](https://github.com/maxupunk/adonis-auditing/releases/tag/v3.0.0) (2026-11-29)
+
+See [UPGRADE.md](UPGRADE.md) for the upgrade checklist.
+
+### Features
+
+- context: `auditing.withContext({ user, tenantId, metadata }, cb)` to audit commands, jobs and seeders
+- models: per-model `static auditableType`, `auditHiddenFields` and `auditIgnoredFields`
+- config: `connection` option to write audits to a dedicated connection
+- audits: `model.audits().query()` returns a query builder (filter / paginate)
+- resolvers: built through the IoC container (support `@inject()`)
+- exports: public types (`AuditingConfig`, `AuditingService`, `AuditContext`, `IAuditable`...), `AuditsCursor`, `MASK` and `./errors`
+
+### Bug Fixes
+
+- transactions: audits join the model's transaction (rolled back with it) and `audit:*` events fire after commit
+- events: a failing listener no longer fails an already persisted `save()`
+- revert: uses the latest `update` audit, never writes masked values back, restores dates as `DateTime`
+- diff: JSON columns no longer produce false update audits (structural comparison)
+- audits(): no eager query, deterministic order (`id` asc)
+- metadata: `0`/`false` values are no longer stored as `null`
+- runtime: no stale manager/emitter cached across app restarts (tests, HMR)
+
+### Performance
+
+- one HttpContext lookup per save; user, tenant and metadata resolved in parallel
+- metadata resolvers memoized per HTTP request
+- field rules pre-computed per model; context only resolved when an audit will be written
+- migration stub: indexes on `(auditable_type, auditable_id)`, `(user_type, user_id)`, `(tenant_id, created_at)`
+
+### Behavior Changes
+
+- ids (`auditable_id`, `user_id`, `tenant_id`) are stored as strings; the migration stub uses string columns
+- `configure` no longer rewrites `tsconfig.json`
+- requires Node.js >= 24 (as AdonisJS v7); `@adonisjs/auth` is now an optional peer dependency
 
 ## [2.0.0](https://github.com/maxupunk/adonis-auditing/compare/v1.2.6...v2.0.0) (2026-03-01)
 

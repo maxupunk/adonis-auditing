@@ -1,8 +1,8 @@
 {{{
   exports({ to: app.makePath('app/audit_resolvers/tenant_resolver.ts') })
 }}}
-import { HttpContext } from '@adonisjs/core/http'
-import { TenantResolver } from 'adonis-auditing'
+import type { HttpContext } from '@adonisjs/core/http'
+import type { TenantResolver } from 'adonis-auditing'
 
 export default class implements TenantResolver {
   async resolve(ctx: HttpContext): Promise<{ id: number | string } | null> {

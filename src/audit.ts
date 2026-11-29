@@ -16,7 +16,8 @@ const jsonColumnOptions = {
     }
     return null
   },
-  prepare: (value: unknown): string | null => (value ? JSON.stringify(value) : null),
+  prepare: (value: unknown): string | null =>
+    value === null || value === undefined ? null : JSON.stringify(value),
   serialize: (value: unknown): unknown => value ?? null,
 }
 

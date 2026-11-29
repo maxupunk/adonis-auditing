@@ -1,11 +1,11 @@
 {{{
   exports({ to: app.makePath('app/audit_resolvers/user_resolver.ts') })
 }}}
-import { HttpContext } from '@adonisjs/core/http'
-import { UserResolver } from 'adonis-auditing'
+import type { HttpContext } from '@adonisjs/core/http'
+import type { AuditUser, UserResolver } from 'adonis-auditing'
 
 export default class implements UserResolver {
-  async resolve(ctx: HttpContext): Promise<{ id: string; type: string } | null> {
+  async resolve(ctx: HttpContext): Promise<AuditUser | null> {
     const auth = (ctx as any).auth
     if (auth?.user) {
       return {

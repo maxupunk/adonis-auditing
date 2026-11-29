@@ -10,6 +10,7 @@ export default defineConfig({
   // Uncomment and configure to capture tenant ID in audit records
   // tenantResolver: () => import('#audit_resolvers/tenant_resolver'),
 
+  // Metadata resolvers: resolved once per HTTP request and shared by its audits
   resolvers: {
     ip_address: () => import('#audit_resolvers/ip_address_resolver'),
     user_agent: () => import('#audit_resolvers/user_agent_resolver'),
@@ -29,5 +30,8 @@ export default defineConfig({
   // Values for these keys will be stored as '******' in oldValues/newValues for all events
   // Default: []
   // hiddenFields: ['password', 'token'],
+
+  // Database connection used to write audits (defaults to the default connection)
+  // connection: 'pg',
 })
 

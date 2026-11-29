@@ -1,7 +1,7 @@
 {
   "name": "adonis-auditing",
   "description": "Audit your Lucid models with ease.",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "files": [
     "build"
@@ -10,13 +10,14 @@
     ".": "./build/index.js",
     "./services/main": "./build/services/auditing.js",
     "./auditing_provider": "./build/providers/auditing_provider.js",
-    "./types": "./build/src/types.js"
+    "./types": "./build/src/types.js",
+    "./errors": "./build/src/errors.js"
   },
   "scripts": {
     "clean": "del-cli build",
     "copy:templates": "copyfiles --up 1 \"stubs/**/*.stub\" build",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . --ext=.ts",
+    "lint": "eslint .",
     "format": "prettier --write .",
     "quick:test": "node --import=./tsnode.esm.js --enable-source-maps bin/test.ts",
     "pretest": "npm run lint",
@@ -68,7 +69,7 @@
     "@japa/runner": "^3.1.1",
     "@poppinss/ts-exec": "^1.4.4",
     "@types/luxon": "^3.4.2",
-    "@types/node": "^20.11.24",
+    "@types/node": "^24.0.0",
     "better-sqlite3": "^12.11.1",
     "c8": "^12.0.0",
     "copyfiles": "^2.4.1",
@@ -101,9 +102,6 @@
       "tests_helpers/**"
     ]
   },
-  "eslintConfig": {
-    "extends": "@adonisjs/eslint-config/package"
-  },
   "prettier": "@adonisjs/prettier-config",
   "tsup": {
     "entry": [
@@ -121,5 +119,13 @@
   },
   "volta": {
     "node": "24.8.0"
+  },
+  "peerDependenciesMeta": {
+    "@adonisjs/auth": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

@@ -1,69 +1,53 @@
 import type ConfigureCommand from '@adonisjs/core/commands/configure'
-import { stubsRoot } from './stubs/main.js'
 import { readFile, writeFile } from 'node:fs/promises'
+import { stubsRoot } from './stubs/main.js'
+
+const RESOLVER_STUBS = [
+  'ip_address_resolver',
+  'user_agent_resolver',
+  'url_resolver',
+  'user_resolver',
+  'tenant_resolver',
+] as const
+
+const IMPORT_ALIAS = '#audit_resolvers/*'
+const IMPORT_TARGET = './app/audit_resolvers/*.js'
+
+/**
+ * Registers the `#audit_resolvers/*` subpath import. TypeScript (NodeNext)
+ * and Node both resolve it from package.json, so tsconfig.json is untouched.
+ */
+async function registerImportAlias(command: ConfigureCommand) {
+  const packageJsonPath = command.app.makePath('package.json')
+  const raw = await readFile(packageJsonPath, 'utf-8')
+  const packageJson = JSON.parse(raw)
+  if (packageJson.imports?.[IMPORT_ALIAS]) return
+
+  packageJson.imports = { ...packageJson.imports, [IMPORT_ALIAS]: IMPORT_TARGET }
+  const indent = raw.match(/^[ \t]+(?=")/m)?.[0] ?? 2
+  await writeFile(packageJsonPath, JSON.stringify(packageJson, null, indent) + '\n', 'utf-8')
+}
 
 export async function configure(command: ConfigureCommand) {
   const codemods = await command.createCodemods()
-  // create default migration
-  await codemods.makeUsingStub(stubsRoot, 'migration.stub', { time: Date.now() })
 
-  // create default config file
+  await codemods.makeUsingStub(stubsRoot, 'migration.stub', { time: Date.now() })
   await codemods.makeUsingStub(stubsRoot, 'config.stub', {})
 
-  // add provider and directory to rc file
   await codemods.updateRcFile((transformer) => {
     transformer.addProvider('adonis-auditing/auditing_provider')
     transformer.setDirectory('audit_resolvers', 'app/audit_resolvers')
   })
 
-  // add default resolvers
-  await codemods.makeUsingStub(stubsRoot, 'resolvers/ip_address_resolver.stub', {})
-  await codemods.makeUsingStub(stubsRoot, 'resolvers/user_agent_resolver.stub', {})
-  await codemods.makeUsingStub(stubsRoot, 'resolvers/url_resolver.stub', {})
-  await codemods.makeUsingStub(stubsRoot, 'resolvers/user_resolver.stub', {})
-  await codemods.makeUsingStub(stubsRoot, 'resolvers/tenant_resolver.stub', {})
-
-  // add imports to package.json
-  try {
-    const packageJsonPath = command.app.makePath('package.json')
-    const packageJson = await readFile(packageJsonPath, 'utf-8').then(JSON.parse)
-    packageJson.imports = {
-      ...packageJson.imports,
-      '#audit_resolvers/*': './app/audit_resolvers/*.js',
-    }
-    await writeFile(packageJsonPath, JSON.stringify(packageJson, null, 2), {
-      encoding: 'utf-8',
-    })
-  } catch (error) {
-    command.logger.warning(
-      'Failed to automatically register subpath imports in package.json: ' +
-        (error instanceof Error ? error.message : String(error))
-    )
+  for (const stub of RESOLVER_STUBS) {
+    await codemods.makeUsingStub(stubsRoot, `resolvers/${stub}.stub`, {})
   }
 
-  // add paths to tsconfig.json (preserving "extends" and original file structure)
   try {
-    const tsConfigJsonPath = command.app.makePath('tsconfig.json')
-    const rawTsConfig = await readFile(tsConfigJsonPath, 'utf-8')
-    const cleanJson = rawTsConfig.replace(
-      /\\"|"(?:\\"|[^"])*"|(\/\/.*|\/\*[\s\S]*?\*\/)/g,
-      (m, g) => (g ? '' : m)
-    )
-    const tsConfigJson = JSON.parse(cleanJson)
-
-    tsConfigJson.compilerOptions = {
-      ...tsConfigJson.compilerOptions,
-      paths: {
-        ...tsConfigJson.compilerOptions?.paths,
-        '#audit_resolvers/*': ['./app/audit_resolvers/*.js'],
-      },
-    }
-    await writeFile(tsConfigJsonPath, JSON.stringify(tsConfigJson, null, 2), {
-      encoding: 'utf-8',
-    })
+    await registerImportAlias(command)
   } catch (error) {
     command.logger.warning(
-      'Failed to automatically update tsconfig.json paths: ' +
+      `Could not register "${IMPORT_ALIAS}" in package.json imports, add it manually: ` +
         (error instanceof Error ? error.message : String(error))
     )
   }

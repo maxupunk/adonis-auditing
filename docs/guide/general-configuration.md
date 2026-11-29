@@ -3,7 +3,7 @@
 Auditing configuration is located in the `config/auditing.ts` file. By default, the file looks like this:
 
 ```typescript
-import { defineConfig } from 'adonis-auditing/setup'
+import { defineConfig } from 'adonis-auditing'
 
 export default defineConfig({
   userResolver: () => import('#audit_resolvers/user_resolver'),
@@ -19,7 +19,21 @@ export default defineConfig({
 User resolver, under the `userResolver` key, is a special resolver that is used to resolve the user who is responsible for the action. By default, it is set to `() => import('#audit_resolvers/user_resolver')`. You can change it to your custom resolver if needed.
 
 ## Resolvers
-Resolvers, under the `resolvers` key, are used to resolve complementary metadata for the audit log. By default, there are three resolvers: `ip_address`, `user_agent`, and `url`. You can add your custom resolvers if needed. 
+Resolvers, under the `resolvers` key, are used to resolve complementary metadata for the audit log. By default, there are three resolvers: `ip_address`, `user_agent`, and `url`. You can add your custom resolvers if needed.
+
+Metadata resolvers run **once per HTTP request**: every audit written during the same request reuses the result. All resolvers (user, tenant and metadata) are built through the IoC container, so they can use `@inject()`.
+
+## Connection
+By default audits are written to Lucid's default connection. Use `connection` to store them elsewhere:
+
+```ts
+export default defineConfig({
+  // ...
+  connection: 'audit_db',
+})
+```
+
+When an audited model is saved inside a transaction on the same connection as the audits, the audit joins that transaction: a rollback discards it, and `audit:*` events are only emitted after the commit. A transaction on any other connection is never reused: the audit is written on the audits connection. For nested transactions (savepoints), events are emitted when the savepoint is released.
 
 ## Update events options
 
@@ -28,7 +42,7 @@ When `fullSnapshotOnUpdate` is set to `true`, update events will store full snap
 
 Example:
 ```ts
-import { defineConfig } from 'adonis-auditing/setup'
+import { defineConfig } from 'adonis-auditing'
 
 export default defineConfig({
   userResolver: () => import('#audit_resolvers/user_resolver'),
@@ -46,7 +60,7 @@ Use `ignoredFieldsOnUpdate` to provide a list of attribute names that should be 
 
 Example:
 ```ts
-import { defineConfig } from 'adonis-auditing/setup'
+import { defineConfig } from 'adonis-auditing'
 
 export default defineConfig({
   userResolver: () => import('#audit_resolvers/user_resolver'),
@@ -64,7 +78,7 @@ Use `hiddenFields` to provide a list of attribute names whose values must be mas
 
 Example:
 ```ts
-import { defineConfig } from 'adonis-auditing/setup'
+import { defineConfig } from 'adonis-auditing'
 
 export default defineConfig({
   userResolver: () => import('#audit_resolvers/user_resolver'),
@@ -81,13 +95,37 @@ Default values:
 - `hiddenFields`: `[]`
 
 ## Multitenancy
-The auditing package supports multitenancy by copying a `tenantId` property from audited model instances into the `Audit` entries when present. To make use of this feature, ensure your `audits` table includes a nullable `tenant_id` column.
+The tenant stored in `tenant_id` is resolved in this order:
 
-Example migration:
+1. `tenantResolver` (from the HTTP context), when configured and it returns a tenant;
+2. the `tenantId` property of the audited model instance (persisted or not).
+
 ```ts
-this.schema.alterTable('audits', (table) => {
-  table.integer('tenant_id').nullable()
+export default defineConfig({
+  userResolver: () => import('#audit_resolvers/user_resolver'),
+  tenantResolver: () => import('#audit_resolvers/tenant_resolver'),
+  // ...
 })
 ```
 
-This is especially useful in setups where models inherit from a base class (e.g. `TenantBaseModel`) or otherwise expose a `tenantId`. No extra configuration is required in the package.
+The `tenant_id` column is created by the default migration. If you upgrade from a version without it:
+
+```ts
+this.schema.alterTable('audits', (table) => {
+  table.string('tenant_id').nullable()
+})
+```
+
+## Auditing outside HTTP requests
+Commands, queue jobs and seeders have no HTTP context, so the user and tenant are `null` by default. Provide them explicitly with `withContext`; every audit written inside the callback (including awaited code) uses them:
+
+```ts
+import auditing from 'adonis-auditing/services/main'
+
+await auditing.withContext(
+  { user: { id: '1', type: 'System' }, metadata: { source: 'import' } },
+  () => Book.createMany(rows)
+)
+```
+
+Keys you leave out are still resolved from the HTTP request when there is one.

@@ -1,8 +1,8 @@
 {{{
   exports({ to: app.makePath('app/audit_resolvers/url_resolver.ts') })
 }}}
-import { HttpContext } from '@adonisjs/core/http'
-import { Resolver } from 'adonis-auditing'
+import type { HttpContext } from '@adonisjs/core/http'
+import type { Resolver } from 'adonis-auditing'
 
 export default class UrlResolver implements Resolver {
   async resolve(ctx: HttpContext) {
