@@ -1,5 +1,54 @@
 # Changelog
 
+## [1.2.0](https://github.com/maxupunk/adonis-auditing/compare/v1.1.8...v1.2.0) (2026-11-30)
+
+
+### Features
+
+* Add `defineConfig` for auditing, introduce tenant resolver, and implement comprehensive model auditing tests. ([34d4467](https://github.com/maxupunk/adonis-auditing/commit/34d4467c42ad891f79652f076bf9abf2eb795a37))
+* add stubs for URL, user agent, user, IP address, and tenant resolvers. ([0ef3678](https://github.com/maxupunk/adonis-auditing/commit/0ef3678b06bdf2bb1939d507514127b0bafc5231))
+* **audit:** add update event configuration options ([622a115](https://github.com/maxupunk/adonis-auditing/commit/622a115e7242030b8d448d0d149dccbcea218385))
+* **auditing:** add hiddenFields config to mask sensitive data in audits ([726217e](https://github.com/maxupunk/adonis-auditing/commit/726217e6a1ef765bbaa4bb84ee8894227e1ed49d))
+* **configure:** ask the id column type for the audits migration ([9084938](https://github.com/maxupunk/adonis-auditing/commit/908493823f3a65b5c7eb422635812aa3b6b5c7d7))
+* implement core auditing functionality, resolvers, and tests ([49115a1](https://github.com/maxupunk/adonis-auditing/commit/49115a14206daf2951a882936be8f62d24634329))
+* initial commit ([1e21f1f](https://github.com/maxupunk/adonis-auditing/commit/1e21f1f88e0cde447dea5aa9787503f76b9bc0a5))
+* **multitenancy:** add tenantId support for audit records ([b32d1c6](https://github.com/maxupunk/adonis-auditing/commit/b32d1c609c4e6487a88823981c4d60cebb0455e1))
+* prepare first release ([c7fb2c9](https://github.com/maxupunk/adonis-auditing/commit/c7fb2c903cf59b182bc106d410bd9b787c490ec8))
+* update version to 1.2.3, enhance AuditingManager to include application context and improve warning logging in web environment ([e80ca3c](https://github.com/maxupunk/adonis-auditing/commit/e80ca3c7e078350adddcdd6c83e380889dd2c2ef))
+* wip ([f7d9b1f](https://github.com/maxupunk/adonis-auditing/commit/f7d9b1f735af730ca28b80d29c1a9c8cd97ea591))
+* working dependency injection ([392b27e](https://github.com/maxupunk/adonis-auditing/commit/392b27ef9e6e350a1f4a47fcd6c11f4ded23ba56))
+
+
+### Bug Fixes
+
+* **audit:** improve JSON parsing with error handling ([37ee3ad](https://github.com/maxupunk/adonis-auditing/commit/37ee3ad697a4ec8374c4539b16f0952edbd37bd8))
+* ci maybe ([154f3c5](https://github.com/maxupunk/adonis-auditing/commit/154f3c53e31db696d21bddd85a4da44f8f5d6326))
+* ci problem and remove lockfile ([862e708](https://github.com/maxupunk/adonis-auditing/commit/862e708488cf13b55735084b2d4703fa8e1d1b6d))
+* compatibility lucid ([5dfcd9b](https://github.com/maxupunk/adonis-auditing/commit/5dfcd9baedc9aa7efc9d6f05f3d9a4d0c076cc46))
+* configure step ([8001e80](https://github.com/maxupunk/adonis-auditing/commit/8001e80c0405e7aab7a28812871445b739d9b2b3))
+* configure step should be fixed ([74b8ca2](https://github.com/maxupunk/adonis-auditing/commit/74b8ca2bcdd36cfaa3b27291878714e7f7407187))
+* configure tsconfig ([928b1d1](https://github.com/maxupunk/adonis-auditing/commit/928b1d1d5632a5cf8626ba7b7d9c7633e0fe3c0b))
+* **configure:** use absolute paths in resolver stubs to satisfy validation ([8411882](https://github.com/maxupunk/adonis-auditing/commit/84118822f786ecb5a18f7f4a84a279e9a3a42fd6))
+* **configure:** use relative path for audit resolvers to fix Windows file URL issue ([14ca7cc](https://github.com/maxupunk/adonis-auditing/commit/14ca7cc895b24354520d1285db24187cb8b647ed))
+* correct ci ([47e3934](https://github.com/maxupunk/adonis-auditing/commit/47e39347ac6981c53b834186b7155b26a3815fc7))
+* correct index content ([712b70a](https://github.com/maxupunk/adonis-auditing/commit/712b70a323b241076dba6d31b500df799ce1ae33))
+* correct tsconfig path ([4384aa3](https://github.com/maxupunk/adonis-auditing/commit/4384aa3089f54fe0fb3a805bfb3bb991ead6df65))
+* correct withAuditable arguments ([d75021d](https://github.com/maxupunk/adonis-auditing/commit/d75021d8e32f068e18649ed7ad7a0b38fe908758))
+* correctly export stubs ([717c56f](https://github.com/maxupunk/adonis-auditing/commit/717c56f30095faece90ca35198104026a6496cec))
+* debug ([90e011f](https://github.com/maxupunk/adonis-auditing/commit/90e011f997d637163fae313f3af76ea45623c512))
+* do not use app service for trait ([877c383](https://github.com/maxupunk/adonis-auditing/commit/877c38327581660fba48ae3819804992ad51e296))
+* dynamic import deps ([11a7aa8](https://github.com/maxupunk/adonis-auditing/commit/11a7aa8bdff455083ec7f774a52ac0159f80e723))
+* export the configure hook ([9202ad5](https://github.com/maxupunk/adonis-auditing/commit/9202ad5d72f0c8fa74c76cf06572b21f7f63f657))
+* lockfile and ci ([b3f4706](https://github.com/maxupunk/adonis-auditing/commit/b3f47066912057dc290b4293f91f57e4b4638c9c))
+* properly expose stubs ([673f3dc](https://github.com/maxupunk/adonis-auditing/commit/673f3dcbd2624f8de35a0d607fac6059946db6fb))
+* stub style ([b7e2858](https://github.com/maxupunk/adonis-auditing/commit/b7e2858ccc15c07e4a7df20efb2d7e84ed5fd1a4))
+* **tests:** update better-sqlite3 and fix Windows path handling ([157fbc5](https://github.com/maxupunk/adonis-auditing/commit/157fbc5d201923eebe15b08ecbbc919acb6e8810))
+* treat tsconfig as jsonc ([e8aceb8](https://github.com/maxupunk/adonis-auditing/commit/e8aceb8fb0667ef47843623608deec7f2cd04245))
+* unused variable ([5f02202](https://github.com/maxupunk/adonis-auditing/commit/5f02202f913dbd98b69e078e843784229a80f7e5))
+* update repository URL format and upgrade dependencies ([d4c5ba9](https://github.com/maxupunk/adonis-auditing/commit/d4c5ba9d41845fb5340b45150a61afa8e3cb1511))
+* user resolver typing ([d5a2d98](https://github.com/maxupunk/adonis-auditing/commit/d5a2d98377455708bea9d62e6b4eeee9ec10d774))
+* wrong auditing service import ([38dc765](https://github.com/maxupunk/adonis-auditing/commit/38dc765ea3d9dff7647f0edf88697ad04f97dcdf))
+
 ## [3.1.0](https://github.com/maxupunk/adonis-auditing/compare/v3.0.0...v3.1.0) (2026-11-30)
 
 ### Features
