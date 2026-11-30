@@ -10,6 +10,7 @@ Resumo prático para instalar o `adonis-auditing` do zero ou atualizar um projet
 
 ```sh
 node ace add adonis-auditing   # instala, registra o provider, gera config, migration e resolvers
+# pergunta o tipo de id (integer | string); sem prompt: --id-type=integer
 node ace migration:run
 ```
 
@@ -29,14 +30,14 @@ Pronto: `create`, `update` e `delete` feitos pelo model passam a ser auditados.
 
 Checklist opcional:
 
-| O quê | Onde |
-| --- | --- |
-| Mascarar segredos | `hiddenFields` no `config/auditing.ts` ou `static auditHiddenFields` no model |
-| Não auditar `updatedAt` | `ignoredFieldsOnUpdate: ['updatedAt']` ou `static auditIgnoredFields` |
-| Nome estável no histórico | `static auditableType = 'book'` (evita quebra ao renomear a classe) |
-| Multitenancy | descomente `tenantResolver` no config (ou exponha `tenantId` no model) |
-| Banco separado para audits | `connection: 'audit_db'` no config |
-| Commands / jobs / seeders | `auditing.withContext({ user }, () => ...)` |
+| O quê                      | Onde                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| Mascarar segredos          | `hiddenFields` no `config/auditing.ts` ou `static auditHiddenFields` no model |
+| Não auditar `updatedAt`    | `ignoredFieldsOnUpdate: ['updatedAt']` ou `static auditIgnoredFields`         |
+| Nome estável no histórico  | `static auditableType = 'book'` (evita quebra ao renomear a classe)           |
+| Multitenancy               | descomente `tenantResolver` no config (ou exponha `tenantId` no model)        |
+| Banco separado para audits | `connection: 'audit_db'` no config                                            |
+| Commands / jobs / seeders  | `auditing.withContext({ user }, () => ...)`                                   |
 
 ---
 
@@ -52,7 +53,10 @@ O `config/auditing.ts` existente continua válido e não precisa mudar.
 
 ### Passo 2: migration de upgrade (recomendada)
 
-A migration nova usa colunas `string` para ids (suporta UUID/ULID) e cria índices. Sem os índices, `model.audits()` e `revert()` fazem full scan.
+Mantenha o tipo atual das colunas de id e crie os índices. Sem os índices, `model.audits()` e `revert()` fazem full scan.
+
+- **Ids inteiros** (models auditados, usuários e tenants): continue com `integer`. O pacote envia o id como texto e o banco converte, e as foreign keys continuam valendo.
+- **Algum id UUID/ULID**: converta as três colunas para `string` (descomente as linhas abaixo). Remova antes as FKs que apontem para tabelas de id inteiro.
 
 ```sh
 node ace make:migration upgrade_audits_table
@@ -64,9 +68,10 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
 export default class extends BaseSchema {
   async up() {
     this.schema.alterTable('audits', (table) => {
-      table.string('user_id').nullable().alter()
-      table.string('tenant_id').nullable().alter() // crie com .string() se a coluna não existir
-      table.string('auditable_id').notNullable().alter()
+      // Só se algum id for UUID/ULID:
+      // table.string('user_id').nullable().alter()
+      // table.string('tenant_id').nullable().alter()
+      // table.string('auditable_id').notNullable().alter()
 
       table.index(['auditable_type', 'auditable_id'])
       table.index(['user_type', 'user_id'])
@@ -84,26 +89,24 @@ export default class extends BaseSchema {
 }
 ```
 
-> O `down()` acima só remove os índices: ele não devolve as colunas a `integer`.
->
-> Se você mantiver colunas `integer`, o pacote continua funcionando **para chaves numéricas**: os ids são enviados como string, e Postgres, MySQL e SQLite convertem implicitamente. Models com chave UUID/ULID exigem colunas `string`. Em qualquer caso, **crie ao menos os índices**.
+> Se a tabela já tiver um desses índices, remova a linha correspondente. O `down()` não desfaz a conversão para `string`.
 
 ### Passo 3: revisar as mudanças de comportamento
 
-| Antes | Agora | Ação |
-| --- | --- | --- |
-| Audit gravado fora da transação do model | Audit entra na **mesma transação** (rollback o descarta) | nenhuma |
-| Evento `audit:*` emitido antes do commit | Emitido **após o commit**; não é emitido em rollback | em transação aninhada (savepoint), o evento sai quando o savepoint é liberado |
-| Transação de outra conexão era ignorada | Continua ignorada: o audit só entra na transação se ela for da conexão dos audits | nenhuma |
-| Erro em listener quebrava o `save()` | Erro é logado e o `save()` continua | nenhuma |
-| `revert()` usava o último audit de qualquer tipo | Usa o último `update`; sem update lança `E_AUDITABLE_CANNOT_REVERT` | trate o erro se chamar `revert()` logo após um `create` |
-| `revert()`/`transitionTo()` gravavam `'******'` no campo | Valores mascarados são ignorados; datas voltam como `DateTime` | nenhuma |
-| `await model.audits()` sem ordem definida | Ordenado por `id` asc; lazy (só consulta quando usado) | nenhuma |
-| Ids gravados no tipo original | `auditableId`, `userId` e `tenantId` gravados como **string** | em consultas diretas ao `Audit`, use `String(id)` (no SQLite é obrigatório) |
-| Resolvers criados com `new` | Criados pelo **container IoC** (aceitam `@inject()`) | nenhuma |
-| Metadata (ip, url, user agent) resolvida a cada audit | Resolvida **uma vez por request** | resolvers de metadata não devem depender de estado que muda durante o request |
-| `configure` reescrevia o `tsconfig.json` | Só registra `#audit_resolvers/*` no `package.json` | nenhuma |
-| Colunas JSON geravam diff falso | Comparação estrutural (sem falso positivo) | nenhuma |
+| Antes                                                    | Agora                                                                                                 | Ação                                                                          |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Audit gravado fora da transação do model                 | Audit entra na **mesma transação** (rollback o descarta)                                              | nenhuma                                                                       |
+| Evento `audit:*` emitido antes do commit                 | Emitido **após o commit**; não é emitido em rollback                                                  | em transação aninhada (savepoint), o evento sai quando o savepoint é liberado |
+| Transação de outra conexão era ignorada                  | Continua ignorada: o audit só entra na transação se ela for da conexão dos audits                     | nenhuma                                                                       |
+| Erro em listener quebrava o `save()`                     | Erro é logado e o `save()` continua                                                                   | nenhuma                                                                       |
+| `revert()` usava o último audit de qualquer tipo         | Usa o último `update`; sem update lança `E_AUDITABLE_CANNOT_REVERT`                                   | trate o erro se chamar `revert()` logo após um `create`                       |
+| `revert()`/`transitionTo()` gravavam `'******'` no campo | Valores mascarados são ignorados; datas voltam como `DateTime`                                        | nenhuma                                                                       |
+| `await model.audits()` sem ordem definida                | Ordenado por `id` asc; lazy (só consulta quando usado)                                                | nenhuma                                                                       |
+| Ids gravados no tipo original                            | `auditableId`, `userId` e `tenantId` enviados como **string** (o banco converte em colunas `integer`) | com colunas `string`, use `String(id)` em consultas diretas ao `Audit`        |
+| Resolvers criados com `new`                              | Criados pelo **container IoC** (aceitam `@inject()`)                                                  | nenhuma                                                                       |
+| Metadata (ip, url, user agent) resolvida a cada audit    | Resolvida **uma vez por request**                                                                     | resolvers de metadata não devem depender de estado que muda durante o request |
+| `configure` reescrevia o `tsconfig.json`                 | Só registra `#audit_resolvers/*` no `package.json`                                                    | nenhuma                                                                       |
+| Colunas JSON geravam diff falso                          | Comparação estrutural (sem falso positivo)                                                            | nenhuma                                                                       |
 
 ### Passo 4: validar
 

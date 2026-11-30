@@ -112,7 +112,7 @@ The `tenant_id` column is created by the default migration. If you upgrade from 
 
 ```ts
 this.schema.alterTable('audits', (table) => {
-  table.string('tenant_id').nullable()
+  table.integer('tenant_id').nullable() // or table.string() if tenants use UUID/ULID
 })
 ```
 

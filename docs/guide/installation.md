@@ -31,3 +31,18 @@ For AdonisJS v6:
 npm install adonis-auditing@adonis6
 node ace configure adonis-auditing
 ```
+
+## Id column type
+
+`configure` asks which primary key type your project uses and generates the migration with it (`user_id`, `tenant_id` and `auditable_id`):
+
+| Option | When to use |
+| --- | --- |
+| `integer` (default) | Every audited model, user and tenant has an integer id. Allows foreign keys (e.g. `tenant_id` → `tenants.id`). |
+| `string` | Any of them uses UUID/ULID. Fits any key, but no foreign key to integer-id tables. |
+
+Non-interactive (CI, scripts):
+
+```sh
+node ace configure adonis-auditing --id-type=integer   # or --id-type=string
+```

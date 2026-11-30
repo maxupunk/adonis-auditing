@@ -17,7 +17,7 @@ Compatível com AdonisJS v7 (Core 7, Auth 10 e Lucid 22).
 
 ## 🧩 Versões e Tags
 
-- AdonisJS v7: use a série 2.x.x (tag padrão)
+- AdonisJS v7: use a série 3.x.x (tag padrão)
 - AdonisJS v6: use a tag adonis6 (série 1.x.x)
 
 ## 📦 Instalação
@@ -56,6 +56,17 @@ node ace configure adonis-auditing
 # rodar a migration para criar a tabela de auditoria
 node ace migration:run
 ```
+
+### Tipo das colunas de id
+
+O `configure` pergunta qual tipo de chave primária seu projeto usa e gera a migration com ele (`user_id`, `tenant_id` e `auditable_id`):
+
+| Opção              | Quando usar                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `integer` (padrão) | Todos os models auditados, usuários e tenants têm id inteiro. Permite foreign key (ex.: `tenant_id` → `tenants.id`). |
+| `string`           | Algum deles usa UUID/ULID. Aceita qualquer chave, mas não permite FK para tabelas de id inteiro.                     |
+
+Sem prompt (CI, scripts): `node ace configure adonis-auditing --id-type=integer` (ou `--id-type=string`).
 
 ## 🚀 Uso Básico
 
@@ -198,12 +209,12 @@ class Book extends compose(BaseModel, Auditable) {
 
 ### Migration
 
-Se estiver atualizando de uma versão anterior, adicione a coluna `tenant_id`:
+Se estiver atualizando de uma versão anterior, adicione a coluna `tenant_id` com o mesmo tipo do id dos seus tenants:
 
 ```ts
 // Migration de exemplo
 this.schema.alterTable('audits', (table) => {
-  table.string('tenant_id').nullable()
+  table.integer('tenant_id').nullable() // ou table.string() se o tenant usar UUID/ULID
 })
 ```
 

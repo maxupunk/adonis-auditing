@@ -10,17 +10,18 @@ export default class extends BaseSchema {
     this.schema.createTable(this.tableName, (table) => {
       table.increments('id').notNullable()
 
-      // Ids are strings so integer, UUID and ULID keys are all supported
+      // Id columns use the "{{ idType }}" type chosen when running "node ace configure"
+      // (integer: numeric keys only; string: integer, UUID and ULID keys)
       table.string('user_type').nullable()
-      table.string('user_id').nullable()
+      table.{{ idType }}('user_id').nullable()
 
       // Multitenancy support
-      table.string('tenant_id').nullable()
+      table.{{ idType }}('tenant_id').nullable()
 
       table.string('event', 16).notNullable()
 
       table.string('auditable_type').notNullable()
-      table.string('auditable_id').notNullable()
+      table.{{ idType }}('auditable_id').notNullable()
 
       table.jsonb('old_values').nullable()
       table.jsonb('new_values').nullable()
