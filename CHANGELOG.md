@@ -1,11 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [3.1.0](https://github.com/maxupunk/adonis-auditing/compare/v3.0.0...v3.1.0) (2026-11-30)
 
 ### Features
 
 - configure: asks the id column type (`integer` | `string`) and generates the migration with it; `--id-type=integer|string` skips the prompt
 - docs: integer ids keep `integer` columns (foreign keys allowed); `string` only when a model, user or tenant uses UUID/ULID
+
+### Bug Fixes
+
+- ci: test workflow installs without a lockfile (`package-lock.json` is not committed)
 
 ## [3.0.0](https://github.com/maxupunk/adonis-auditing/releases/tag/v3.0.0) (2026-11-29)
 

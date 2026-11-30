@@ -13,8 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+      # package-lock.json is not committed (library), so no npm cache / npm ci
+      - run: npm install
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run quick:test
